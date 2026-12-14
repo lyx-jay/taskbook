@@ -24,36 +24,110 @@ class Storage {
     return this._mainStorageFile;
   }
 
-  _ensureMainAppDir() {
-    if (!fs.existsSync(this._mainAppDir)) {
-      fs.mkdirSync(this._mainAppDir);
+  get lockFile() {
+    return join(this._mainAppDir, '.lock');
+  }
+
+  // Storage is a whole-file read-modify-write, so two concurrent writers can
+  // lose each other's changes. Callers that mutate take this lock first.
+  lock({timeout, stale} = {}) {
+    const timeoutMs = Number(timeout || process.env.TB_LOCK_TIMEOUT || 5000);
+    const staleMs = Number(stale || process.env.TB_LOCK_STALE || 30000);
+    const deadline = Date.now() + timeoutMs;
+
+    for (;;) {
+      try {
+        fs.writeFileSync(this.lockFile, String(process.pid), {flag: 'wx'});
+        this._locked = true;
+        return;
+      } catch (error) {
+        if (error.code !== 'EEXIST') {
+          throw error;
+        }
+
+        if (this._isStaleLock(staleMs)) {
+          this._releaseStaleLock();
+          continue;
+        }
+
+        if (Date.now() >= deadline) {
+          throw new TaskbookError(
+            'STORAGE_LOCKED',
+            `Storage is locked by another process: ${this.lockFile}`,
+            {path: this.lockFile}
+          );
+        }
+
+        this._sleep(25);
+      }
     }
+  }
+
+  unlock() {
+    if (!this._locked) {
+      return;
+    }
+
+    this._locked = false;
+
+    try {
+      fs.unlinkSync(this.lockFile);
+    } catch (error) {
+      // A stale lock taken over by another process is not ours to remove.
+    }
+  }
+
+  _isStaleLock(stale) {
+    try {
+      return Date.now() - fs.statSync(this.lockFile).mtimeMs > stale;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  _releaseStaleLock() {
+    try {
+      fs.unlinkSync(this.lockFile);
+    } catch (error) {
+      // Someone else released it first.
+    }
+  }
+
+  _sleep(milliseconds) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+  }
+
+  _ensureMainAppDir() {
+    fs.mkdirSync(this._mainAppDir, {recursive: true});
   }
 
   _ensureStorageDir() {
-    if (!fs.existsSync(this._storageDir)) {
-      fs.mkdirSync(this._storageDir);
-    }
+    fs.mkdirSync(this._storageDir, {recursive: true});
   }
 
   _ensureTempDir() {
-    if (!fs.existsSync(this._tempDir)) {
-      fs.mkdirSync(this._tempDir);
-    }
+    fs.mkdirSync(this._tempDir, {recursive: true});
   }
 
   _ensureArchiveDir() {
-    if (!fs.existsSync(this._archiveDir)) {
-      fs.mkdirSync(this._archiveDir);
-    }
+    fs.mkdirSync(this._archiveDir, {recursive: true});
   }
 
   _cleanTempDir() {
-    const tempFiles = fs.readdirSync(this._tempDir).map(x => join(this._tempDir, x));
+    // Only reclaim temp files from crashed runs; a live writer may be between
+    // writeFileSync and renameSync with its own temp file in here.
+    const maxAge = 5 * 60 * 1000;
 
-    if (tempFiles.length !== 0) {
-      tempFiles.forEach(tempFile => fs.unlinkSync(tempFile));
-    }
+    fs.readdirSync(this._tempDir)
+      .map(name => join(this._tempDir, name))
+      .filter(tempFile => {
+        try {
+          return Date.now() - fs.statSync(tempFile).mtimeMs > maxAge;
+        } catch (error) {
+          return false;
+        }
+      })
+      .forEach(tempFile => fs.unlinkSync(tempFile));
   }
 
   _ensureDirectories() {

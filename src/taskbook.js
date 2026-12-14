@@ -25,6 +25,18 @@ class Taskbook {
     return this._storage.storageFile;
   }
 
+  get lockPath() {
+    return this._storage.lockFile;
+  }
+
+  lock(options) {
+    this._storage.lock(options);
+  }
+
+  unlock() {
+    this._storage.unlock();
+  }
+
   get _archive() {
     return this._storage.getArchive();
   }

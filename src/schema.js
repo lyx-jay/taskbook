@@ -23,6 +23,10 @@ const flags = {
   id: 'string — target id for --edit, --move, --priority (replaces the @id token)',
   ids: 'string — comma separated ids for --check, --begin, --star, --delete, --restore, --copy',
   dedupe: 'boolean — with --task/--note, return the existing item instead of creating a duplicate',
+  inputJson: 'string — structured input for the same commands, as JSON; pass - to read it from stdin',
+  limit: 'string — cap data.items at N; sets data.truncated and data.total when cut',
+  fields: 'string — comma separated item fields to keep in data.items',
+  config: 'string — path to the config file (same as TB_CONFIG); never created automatically',
   taskbookDir: 'string — override the storage parent directory (same as TASKBOOK_DIR)'
 };
 
@@ -155,21 +159,24 @@ const commands = {
 const build = ({version}) => ({
   name: 'taskbook',
   version,
+  contractVersion: 1,
   description: 'Tasks, boards and notes for the command-line habitat, with a machine-readable interface for agents.',
   contract: {
+    version: 1,
     stdout: 'exactly one JSON document when --json is set',
     stderr: 'empty in JSON mode; internal diagnostics only',
     exitCodes: {
       [EXIT_CODES.OK]: 'success',
       [EXIT_CODES.USER]: 'request rejected by the data (unknown id, missing id)',
-      [EXIT_CODES.USAGE]: 'bad invocation (unknown flag, bad value, missing description or boards)',
-      [EXIT_CODES.INTERNAL]: 'unexpected failure'
+      [EXIT_CODES.USAGE]: 'bad invocation (unknown flag, bad value, missing description or boards, bad --input-json)',
+      [EXIT_CODES.INTERNAL]: 'unexpected failure, or storage locked by another process (retry)'
     },
+    concurrency: 'mutating commands hold a lock file next to storage and wait up to 5s; a lock older than 30s is treated as stale',
     idempotency: 'mutating commands are not idempotent except --task/--note with --dedupe; --check, --begin and --star toggle state, so reading the item first is required',
     safety: '--clear deletes every completed task; always confirm with a read before using it'
   },
   envelope: {
-    success: {ok: true, command: 'string', data: 'see commands[*].data', meta: {version: 'string', dryRun: 'boolean', timestamp: 'ISO 8601', durationMs: 'number'}},
+    success: {ok: true, command: 'string', data: 'see commands[*].data', meta: {contract: 'number', version: 'string', dryRun: 'boolean', timestamp: 'ISO 8601', storage: 'path', durationMs: 'number'}},
     failure: {ok: false, command: 'string', error: {code: 'string', message: 'string', details: 'object'}, meta: 'object'}
   },
   item: itemShape,
@@ -179,10 +186,12 @@ const build = ({version}) => ({
     'tb --json',
     'tb --json -l pending',
     'tb --json -t --dedupe --stdin @work "Fix the login redirect"',
+    'tb --json -t --input-json \'{"description":"Fix the redirect","boards":["work"],"priority":3}\'',
     'tb --json --id 3 -p 3',
     'tb --json -c 1,2,3',
-    'tb --json --dry-run -d 4'
+    'tb --json --dry-run -d 4',
+    'tb --json -l pending --fields id,description --limit 10'
   ]
 });
 
-module.exports = {build};
+module.exports = {build, commands};

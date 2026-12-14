@@ -28,13 +28,14 @@ const COMMANDS = [
   ['clear', ({taskbook}) => taskbook.clear()]
 ];
 
-const taskbookCLI = (input, flags = {}) => {
-  const taskbook = new Taskbook(flags);
+const create = (flags = {}) => new Taskbook(flags);
+
+const run = (taskbook, input, flags = {}) => {
   const matched = COMMANDS.find(([flag]) => flags[flag]);
 
   if (matched) {
-    const [command, run] = matched;
-    run({taskbook, input});
+    const [command, execute] = matched;
+    execute({taskbook, input});
     return {command, taskbook};
   }
 
@@ -43,6 +44,10 @@ const taskbookCLI = (input, flags = {}) => {
   return {command: 'board', taskbook};
 };
 
+const taskbookCLI = (input, flags = {}) => run(create(flags), input, flags);
+
+taskbookCLI.create = create;
+taskbookCLI.run = run;
 taskbookCLI.commands = COMMANDS.map(([flag]) => flag);
 
 module.exports = taskbookCLI;

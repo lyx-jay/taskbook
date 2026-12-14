@@ -4,6 +4,11 @@
 // human renderer would have shown, so the CLI can emit one JSON document.
 // Every method mirrors a method on src/render.js.
 
+const ITEM_FIELDS = [
+  'id', 'type', 'description', 'boards', 'priority', 'complete',
+  'inProgress', 'starred', 'createdAt', 'createdAtMs'
+];
+
 const serializeItem = item => {
   const isTask = Boolean(item._isTask);
 
@@ -126,4 +131,4 @@ class JsonView {
   }
 }
 
-module.exports = {JsonView, serializeItem};
+module.exports = {JsonView, serializeItem, ITEM_FIELDS};

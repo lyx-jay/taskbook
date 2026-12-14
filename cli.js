@@ -6,10 +6,13 @@ const updateNotifier = require('update-notifier');
 const help = require('./src/help');
 const pkg = require('./package.json');
 const errors = require('./src/errors');
-const {JsonView} = require('./src/json-view');
+const {JsonView, ITEM_FIELDS} = require('./src/json-view');
 const schema = require('./src/schema');
 const render = require('./src/render');
+const {fromJson: inputFromJson} = require('./src/input');
 const taskbook = require('.');
+
+const CONTRACT_VERSION = 1;
 
 const FLAG_DEFS = {
   help: {type: 'boolean', alias: 'h'},
@@ -37,7 +40,11 @@ const FLAG_DEFS = {
   stdin: {type: 'boolean'},
   id: {type: 'string'},
   ids: {type: 'string'},
-  dedupe: {type: 'boolean'}
+  dedupe: {type: 'boolean'},
+  inputJson: {type: 'string'},
+  limit: {type: 'string'},
+  fields: {type: 'string'},
+  config: {type: 'string'}
 };
 
 const cli = meow(help, {flags: FLAG_DEFS, autoHelp: false, autoVersion: false});
@@ -69,6 +76,17 @@ const readStdin = () => {
 const buildInput = (command, input, flags) => {
   let values = input.slice();
 
+  if (flags.inputJson !== undefined) {
+    if (flags.stdin) {
+      throw new errors.TaskbookError(
+        'INVALID_INPUT',
+        '--input-json and --stdin cannot be combined; use --input-json - to read JSON from stdin.'
+      );
+    }
+
+    return inputFromJson(command, flags.inputJson, readStdin);
+  }
+
   if (flags.stdin) {
     const stdin = readStdin();
 
@@ -95,6 +113,7 @@ const buildInput = (command, input, flags) => {
 const meta = (flags, instance) =>
   Object.assign(
     {
+      contract: CONTRACT_VERSION,
       version: pkg.version,
       dryRun: Boolean(flags.dryRun),
       timestamp: new Date().toISOString()
@@ -104,6 +123,54 @@ const meta = (flags, instance) =>
 
 const writeJson = payload => {
   process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+};
+
+const projectItems = (result, flags) => {
+  if (!Array.isArray(result.items)) {
+    return;
+  }
+
+  let items = result.items;
+
+  if (flags.limit !== undefined) {
+    const limit = Number(flags.limit);
+
+    if (!Number.isInteger(limit) || limit <= 0) {
+      throw new errors.TaskbookError('INVALID_INPUT', '"limit" must be a positive integer.', {flag: 'limit'});
+    }
+
+    if (items.length > limit) {
+      result.total = items.length;
+      result.truncated = true;
+      items = items.slice(0, limit);
+    }
+  }
+
+  if (flags.fields === undefined) {
+    result.items = items;
+    return;
+  }
+
+  const requested = String(flags.fields).split(',').map(field => field.trim()).filter(Boolean);
+  const unknown = requested.filter(field => ITEM_FIELDS.indexOf(field) === -1);
+
+  if (unknown.length !== 0) {
+    throw new errors.TaskbookError(
+      'INVALID_INPUT',
+      `Unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Available: ${ITEM_FIELDS.join(', ')}.`,
+      {fields: unknown}
+    );
+  }
+
+  result.items = items.map(item => {
+    const projected = {};
+
+    requested.forEach(field => {
+      projected[field] = item[field];
+    });
+
+    return projected;
+  });
 };
 
 const run = () => {
@@ -152,17 +219,47 @@ const run = () => {
     }
   }
 
+  if (flags.config !== undefined) {
+    process.env.TB_CONFIG = flags.config;
+  }
+
   const command = taskbook.commands.find(flag => flags[flag]) || 'board';
   const view = flags.json ? new JsonView() : undefined;
   const options = Object.assign({}, flags, {render: view});
+  const mutates = Boolean(schema.commands[command] && schema.commands[command].writes);
+  const instance = taskbook.create(options);
+  const args = cli.input.slice();
 
-  const {command: resolved, taskbook: instance} = taskbook(buildInput(command, cli.input, flags), options);
+  // yargs-parser treats a bare "-" as a positional and leaves the string flag
+  // empty, so --input-json - needs a small repair before it reaches the reader.
+  if (flags.inputJson === '' && args[0] === '-') {
+    flags.inputJson = '-';
+    args.shift();
+  }
+
+  const input = buildInput(command, args, flags);
+  const locked = mutates && !flags.dryRun;
+  let resolved;
+
+  try {
+    if (locked) {
+      instance.lock();
+    }
+
+    resolved = taskbook.run(instance, input, options);
+  } finally {
+    if (locked) {
+      instance.unlock();
+    }
+  }
 
   if (!view) {
     return;
   }
 
   const result = view.result;
+
+  projectItems(result, flags);
 
   if (flags.dryRun) {
     result.dryRun = true;
@@ -172,9 +269,11 @@ const run = () => {
 
   writeJson({
     ok: true,
-    command: resolved,
+    command: resolved.command,
     data: result,
-    meta: Object.assign(meta(flags, instance), {durationMs: Date.now() - startedAt})
+    meta: Object.assign(meta(flags, instance), {
+      durationMs: Date.now() - startedAt
+    })
   });
 };
 

@@ -221,7 +221,9 @@ $ tb --json -t --dedupe --stdin @work "Fix the login redirect"
 }
 ```
 
-Failures keep the same shape with `"ok": false` and an `error.code`, and exit codes are stable: `0` ok, `1` rejected by data, `2` bad invocation, `3` internal. `--dry-run` computes a change without writing storage, `--id` and `--ids` target items without the `@id` token syntax, and `--stdin` keeps quotes and newlines intact.
+Failures keep the same shape with `"ok": false` and an `error.code`, and exit codes are stable: `0` ok, `1` rejected by data, `2` bad invocation, `3` internal. `--dry-run` computes a change without writing storage, `--id` and `--ids` target items without the `@id` token syntax, `--input-json` takes a structured payload (`-` reads it from stdin), and `--limit`/`--fields` shape the response.
+
+Mutating commands take a lock file so concurrent callers cannot lose updates, and `~/.taskbook.json` is never created or rewritten by a command.
 
 See [docs/ai-cli.md](docs/ai-cli.md) for the full contract, error codes and safety rules, and run `npm run test:agent` for the contract tests.
 

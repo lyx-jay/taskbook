@@ -1,20 +1,22 @@
 'use strict';
 const assert = require('node:assert');
-const {spawnSync} = require('node:child_process');
+const {execFile, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const {promisify} = require('node:util');
 const {test} = require('node:test');
 
 const CLI = path.join(__dirname, '..', 'cli.js');
+const execFileAsync = promisify(execFile);
 
 const freshDirectory = () => fs.mkdtempSync(path.join(os.tmpdir(), 'taskbook-test-'));
 
-const run = (args, {directory = freshDirectory(), input} = {}) => {
+const run = (args, {directory = freshDirectory(), input, env} = {}) => {
   const result = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
     input,
-    env: Object.assign({}, process.env, {TASKBOOK_DIR: directory})
+    env: Object.assign({}, process.env, {TASKBOOK_DIR: directory}, env)
   });
 
   let json;
@@ -116,4 +118,95 @@ test('--schema describes every command and flag', () => {
   assert.ok(json.commands.clear.destructive);
   assert.ok(json.flags.dryRun);
   assert.ok(json.contract.exitCodes);
+  assert.strictEqual(json.contractVersion, 1);
+});
+
+test('--input-json creates a task with boards and priority', () => {
+  const {json} = run(['--json', '-t', '--input-json', '{"description":"Fix the redirect","boards":["work","web"],"priority":3}']);
+
+  assert.strictEqual(json.data.item.description, 'Fix the redirect');
+  assert.deepStrictEqual(json.data.item.boards, ['@work', '@web']);
+  assert.strictEqual(json.data.item.priority, 3);
+});
+
+test('--input-json - reads the payload from stdin', () => {
+  const {json} = run(['--json', '-n', '--input-json', '-'], {input: '{"description":"From stdin"}'});
+
+  assert.strictEqual(json.data.item.description, 'From stdin');
+});
+
+test('--input-json rejects invalid payloads with exit 2', () => {
+  const {json, status} = run(['--json', '-t', '--input-json', '{"description":""}']);
+
+  assert.strictEqual(status, 2);
+  assert.strictEqual(json.error.code, 'INVALID_INPUT');
+});
+
+test('--input-json moves an item to plain board names', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'Move me'], {directory});
+  const {json} = run(['--json', '-m', '--input-json', '{"id":1,"boards":["myboard"]}'], {directory});
+
+  assert.deepStrictEqual(json.data.moved, {id: 1, boards: ['My Board']});
+});
+
+test('--limit truncates and reports the original total', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'One'], {directory});
+  run(['--json', '-t', 'Two'], {directory});
+  run(['--json', '-t', 'Three'], {directory});
+  const {json} = run(['--json', '--limit', '2'], {directory});
+
+  assert.strictEqual(json.data.items.length, 2);
+  assert.strictEqual(json.data.total, 3);
+  assert.strictEqual(json.data.truncated, true);
+});
+
+test('--fields keeps only the requested item fields', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'Project me'], {directory});
+  const {json} = run(['--json', '--fields', 'id,description'], {directory});
+
+  assert.deepStrictEqual(Object.keys(json.data.items[0]), ['id', 'description']);
+});
+
+test('--fields rejects unknown names', () => {
+  const {json, status} = run(['--json', '--fields', 'id,nope']);
+
+  assert.strictEqual(status, 2);
+  assert.strictEqual(json.error.code, 'INVALID_INPUT');
+});
+
+test('reading a board does not create a config file', () => {
+  const directory = freshDirectory();
+  const configFile = path.join(directory, 'config.json');
+  const {status} = run(['--json'], {directory, env: {TB_CONFIG: configFile}});
+
+  assert.strictEqual(status, 0);
+  assert.strictEqual(fs.existsSync(configFile), false);
+});
+
+test('concurrent writers do not lose updates', async () => {
+  const directory = freshDirectory();
+  const env = Object.assign({}, process.env, {TASKBOOK_DIR: directory});
+
+  await Promise.all(Array.from({length: 8}, (unused, index) =>
+    execFileAsync(process.execPath, [CLI, '--json', '-t', `Task ${index}`], {env})
+  ));
+
+  const after = run(['--json'], {directory});
+  assert.strictEqual(after.json.data.items.length, 8);
+});
+
+test('a held lock fails fast with STORAGE_LOCKED', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'Seed'], {directory});
+
+  const lockFile = path.join(directory, '.taskbook', '.lock');
+  fs.writeFileSync(lockFile, '99999');
+
+  const {json, status} = run(['--json', '-t', 'Blocked'], {directory, env: {TB_LOCK_TIMEOUT: '100'}});
+
+  assert.strictEqual(status, 3);
+  assert.strictEqual(json.error.code, 'STORAGE_LOCKED');
 });

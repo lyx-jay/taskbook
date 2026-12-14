@@ -3,41 +3,45 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const pkg = require('../package.json');
+const {TaskbookError} = require('./errors');
 
 const {join} = path;
 const {default: defaultConfig} = pkg.configuration;
 
 class Config {
-  constructor() {
-    this._configFile = join(os.homedir(), '.taskbook.json');
-
-    this._ensureConfigFile();
+  // Resolved on every read so TB_CONFIG can be set by the caller right before
+  // the command runs. Nothing is written to disk until the user asks for it.
+  get configFile() {
+    return process.env.TB_CONFIG || join(os.homedir(), '.taskbook.json');
   }
 
-  _ensureConfigFile() {
-    if (fs.existsSync(this._configFile)) {
-      return;
-    }
-
-    const data = JSON.stringify(defaultConfig, null, 4);
-    fs.writeFileSync(this._configFile, data, 'utf8');
-  }
-
-  _formatTaskbookDir(path) {
-    return join(os.homedir(), path.replace(/^~/g, ''));
+  _formatTaskbookDir(directory) {
+    return join(os.homedir(), directory.replace(/^~/g, ''));
   }
 
   get() {
+    const configFile = this.configFile;
     let config = {};
 
-    const content = fs.readFileSync(this._configFile, 'utf8');
-    config = JSON.parse(content);
-
-    if (config.taskbookDirectory.startsWith('~')) {
-      config.taskbookDirectory = this._formatTaskbookDir(config.taskbookDirectory);
+    if (fs.existsSync(configFile)) {
+      try {
+        config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+      } catch (error) {
+        throw new TaskbookError(
+          'CONFIG_CORRUPT',
+          `Config file is not valid JSON: ${configFile}`,
+          {path: configFile}
+        );
+      }
     }
 
-    return Object.assign({}, defaultConfig, config);
+    const merged = Object.assign({}, defaultConfig, config);
+
+    if (typeof merged.taskbookDirectory === 'string' && merged.taskbookDirectory.startsWith('~')) {
+      merged.taskbookDirectory = this._formatTaskbookDir(merged.taskbookDirectory);
+    }
+
+    return merged;
   }
 }
 

@@ -34,8 +34,12 @@ module.exports = `
       --id <id>          Target id for --edit, --move, --priority
       --ids <list>       Comma separated ids for --check, --begin, --star,
                          --delete, --restore, --copy
+      --input-json <j>   Structured input as JSON, or - to read it from stdin
+      --limit <n>        Cap the number of items in the response
+      --fields <list>    Keep only these item fields in the response
       --dedupe           With --task/--note, return the existing item instead
                          of creating a duplicate
+      --config <path>    Config file to read (same as TB_CONFIG)
 
     Examples
       $ tb
@@ -63,7 +67,9 @@ module.exports = `
       $ tb --json
       $ tb --json -l pending
       $ tb --json -t --dedupe --stdin @work Fix the login redirect
+      $ tb --json -t --input-json '{"description":"Fix the login redirect","boards":["work"],"priority":3}'
       $ tb --json --id 3 -p 3
       $ tb --json -c 1,2,3
       $ tb --json --dry-run -d 4
+      $ tb --json -l pending --fields id,description --limit 10
 `;

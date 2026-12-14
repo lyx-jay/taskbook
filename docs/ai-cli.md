@@ -5,8 +5,8 @@ notices, `process.exit` on the first validation failure. That is a poor contract
 for an agent. This branch adds a second face to the same binary so a program can
 drive it without parsing prose.
 
-Nothing here needs a model, a network call or an API key. The CLI stays offline
-and file-backed; the interface is simply predictable.
+The tool stays a tool. There is no model call, no API key, no MCP server and no
+decision making inside the binary: the agent decides, the CLI executes.
 
 ## Quick start
 
@@ -14,6 +14,7 @@ and file-backed; the interface is simply predictable.
 tb --json                        # board view as JSON
 tb --json -l pending             # pending tasks only
 tb --json -t --dedupe --stdin @work "Fix the login redirect"
+tb --json -t --input-json '{"description":"Fix the redirect","boards":["work"],"priority":3}'
 tb --json --id 3 -p 3            # high priority
 tb --json -c 1,2,3               # check three tasks
 tb --json --dry-run -d 4         # show what would be deleted
@@ -28,10 +29,14 @@ tb --schema                      # full command and flag manifest
 | stderr | untouched in JSON mode; diagnostics never mix with payloads |
 | colors | disabled in JSON mode; the update check is skipped when not a TTY |
 | prompts | none; the CLI never waits for input unless `--stdin` is passed |
-| exit code | `0` ok, `1` rejected by data, `2` bad invocation, `3` internal |
+| exit code | `0` ok, `1` rejected by data, `2` bad invocation, `3` internal or locked |
 | idempotency | only `--task`/`--note` with `--dedupe`; see the toggles below |
+| concurrency | mutating commands take a lock file and wait up to 5s; a lock older than 30s is treated as stale |
+| config | read only; `~/.taskbook.json` is never created or rewritten, and `TB_CONFIG` / `--config` can point elsewhere |
 
-Exit codes are stable; check the code, not the message.
+Exit codes are stable; check the code, not the message. `meta.contract` and
+`schema.contractVersion` both start at `1` so a caller can refuse to run against
+a contract it does not understand.
 
 ## Envelope
 
@@ -67,7 +72,8 @@ under `--dry-run`, which also sets `data.dryRun`.
 
 Error codes: `MISSING_ID`, `INVALID_ID`, `INVALID_IDS_NUMBER`,
 `INVALID_PRIORITY`, `MISSING_DESC`, `MISSING_BOARDS`, `INVALID_FLAG_VALUE`,
-`INVALID_DIRECTORY`, `STORAGE_CORRUPT`, `INTERNAL`.
+`INVALID_INPUT`, `INVALID_DIRECTORY`, `STORAGE_CORRUPT`, `CONFIG_CORRUPT`,
+`STORAGE_LOCKED`, `INTERNAL`.
 
 ## Item shape
 
@@ -99,10 +105,58 @@ Notes carry `"type": "note"` with `priority`, `complete` and `inProgress` set to
 | `--stdin` | append stdin to the description; avoids shell quoting problems |
 | `--id <id>` | target one item for `--edit`, `--move`, `--priority` |
 | `--ids <list>` | comma or space separated ids for the bulk commands |
+| `--input-json <json>` | structured payload for the same commands; `-` reads it from stdin |
+| `--limit <n>` | cap `data.items`; sets `data.total` and `data.truncated` when cut |
+| `--fields <list>` | keep only the listed item fields in `data.items` |
+| `--config <path>` | config file to read; same as `TB_CONFIG` |
 | `--dedupe` | with `--task`/`--note`, return the existing item and `created: false` |
 
 `--json --help` and `--json --version` also return JSON, so a caller that appends
 `--json` to every invocation never receives human text.
+
+## Structured input
+
+Positional arguments are ambiguous for a machine: a description containing `@` or
+`p:3` is parsed as a board or a priority. `--input-json` removes that ambiguity.
+
+```sh
+tb --json -t --input-json '{"description":"Email @bob about p:3","boards":["work"],"priority":2}'
+echo '{"description":"From stdin"}' | tb --json -n --input-json -
+```
+
+| Command | Payload |
+| --- | --- |
+| `--task`, `--note` | `{"description": string, "boards"?: string[], "priority"?: 1\|2\|3}` |
+| `--check`, `--begin`, `--star`, `--delete`, `--restore`, `--copy` | `{"ids": number[]}` or `{"id": number}` |
+| `--edit` | `{"id": number, "description": string}` |
+| `--move` | `{"id": number, "boards": string[]}`, plain names, `myboard` for the default |
+| `--priority` | `{"id": number, "priority": 1\|2\|3}` |
+
+Invalid payloads fail with `INVALID_INPUT` and exit 2. `--input-json` and
+`--stdin` cannot be combined.
+
+## Output shaping
+
+```sh
+tb --json -l pending --fields id,description --limit 10
+```
+
+`data.total` and `data.truncated` appear only when `--limit` actually cut the
+list. `data.groups` still lists every board in the view, so a truncated response
+can name boards whose items were dropped. Unknown field names fail with
+`INVALID_INPUT` instead of silently returning everything.
+
+## Concurrency and config
+
+Storage is a whole-file read-modify-write, so mutating commands hold
+`<taskbook dir>/.lock` for the duration of the command. A second process waits up
+to 5s (`TB_LOCK_TIMEOUT`), then fails with `STORAGE_LOCKED` and exit 3, which is
+safe to retry. A lock older than 30s (`TB_LOCK_STALE`) is considered abandoned
+and removed. Reads never take the lock.
+
+`~/.taskbook.json` is read only. The CLI no longer creates it on first run, so
+invoking a command never writes outside the storage directory. Point `TB_CONFIG`
+or `--config` at another file to isolate a workspace.
 
 ## Rules that matter
 
@@ -133,5 +187,6 @@ npm run test:agent
 ```
 
 The suite runs the real binary against a temporary `TASKBOOK_DIR` and asserts
-the envelope, the exit codes, deduplication, stdin handling, board de-duplication
-and the `--schema` manifest. It needs Node 18 or newer.
+the envelope, the exit codes, deduplication, stdin handling, board de-duplication,
+structured input, output shaping, config isolation, concurrent writers and the
+`--schema` manifest. It needs Node 18 or newer.
