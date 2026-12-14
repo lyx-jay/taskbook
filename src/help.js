@@ -18,6 +18,9 @@ module.exports = `
       --list, -l         List items by attributes
       --move, -m         Move item between boards
       --note, -n         Create note
+      --path <dir>       Record a folder path on create, or filter reads
+      --paths            Group items by folder path
+      --set-path         Update the folder path of an item
       --priority, -p     Update priority of task
       --restore, -r      Restore items from archive
       --star, -s         Star/unstar item
@@ -72,4 +75,7 @@ module.exports = `
       $ tb --json -c 1,2,3
       $ tb --json --dry-run -d 4
       $ tb --json -l pending --fields id,description --limit 10
+      $ tb --json -t --input-json '{"description":"Fix the redirect","path":"~/code/web"}'
+      $ tb --json -l pending --path ~/code/web
+      $ tb --json --paths
 `;

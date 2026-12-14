@@ -32,6 +32,9 @@ const FLAG_DEFS = {
   list: {type: 'boolean', alias: 'l'},
   edit: {type: 'boolean', alias: 'e'},
   move: {type: 'boolean', alias: 'm'},
+  paths: {type: 'boolean'},
+  setPath: {type: 'boolean'},
+  path: {type: 'string'},
   clear: {type: 'boolean'},
   taskbookDir: {type: 'string'},
   json: {type: 'boolean'},
@@ -84,7 +87,7 @@ const buildInput = (command, input, flags) => {
       );
     }
 
-    return inputFromJson(command, flags.inputJson, readStdin);
+    return inputFromJson(command, flags.inputJson, readStdin, flags);
   }
 
   if (flags.stdin) {
@@ -100,6 +103,10 @@ const buildInput = (command, input, flags) => {
   }
 
   if (ID_COMMANDS.has(command)) {
+    if (flags.id !== undefined) {
+      return tokenizeIDs([flags.id]);
+    }
+
     return tokenizeIDs(values);
   }
 
@@ -224,10 +231,6 @@ const run = () => {
   }
 
   const command = taskbook.commands.find(flag => flags[flag]) || 'board';
-  const view = flags.json ? new JsonView() : undefined;
-  const options = Object.assign({}, flags, {render: view});
-  const mutates = Boolean(schema.commands[command] && schema.commands[command].writes);
-  const instance = taskbook.create(options);
   const args = cli.input.slice();
 
   // yargs-parser treats a bare "-" as a positional and leaves the string flag
@@ -237,7 +240,14 @@ const run = () => {
     args.shift();
   }
 
+  // Build input first: --input-json may write flags (for example "path" on
+  // create), and those flags have to be in the options before the instance is
+  // constructed.
   const input = buildInput(command, args, flags);
+  const view = flags.json ? new JsonView() : undefined;
+  const options = Object.assign({}, flags, {render: view});
+  const mutates = Boolean(schema.commands[command] && schema.commands[command].writes);
+  const instance = taskbook.create(options);
   const locked = mutates && !flags.dryRun;
   let resolved;
 

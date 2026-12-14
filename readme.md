@@ -115,6 +115,9 @@ $ tb --help
       --list, -l         List items by attributes
       --move, -m         Move item between boards
       --note, -n         Create note
+      --path <dir>       Record a folder path on create, or filter reads
+      --paths            Group items by folder path
+      --set-path         Update the folder path of an item
       --priority, -p     Update priority of task
       --restore, -r      Restore items from archive
       --star, -s         Star/unstar item
@@ -224,6 +227,14 @@ $ tb --json -t --dedupe --stdin @work "Fix the login redirect"
 Failures keep the same shape with `"ok": false` and an `error.code`, and exit codes are stable: `0` ok, `1` rejected by data, `2` bad invocation, `3` internal. `--dry-run` computes a change without writing storage, `--id` and `--ids` target items without the `@id` token syntax, `--input-json` takes a structured payload (`-` reads it from stdin), and `--limit`/`--fields` shape the response.
 
 Mutating commands take a lock file so concurrent callers cannot lose updates, and `~/.taskbook.json` is never created or rewritten by a command.
+
+Tasks and notes can also record the repository folder they belong to. The path is stored as an absolute string on the item, so one global taskbook can be split by checkout without inventing boards:
+
+```
+$ tb --json -t --dedupe --path ~/code/web --input-json '{"description":"Fix the login redirect"}'
+$ tb --json -l pending --path ~/code/web
+$ tb --json --paths
+```
 
 See [docs/ai-cli.md](docs/ai-cli.md) for the full contract, error codes and safety rules, and run `npm run test:agent` for the contract tests.
 

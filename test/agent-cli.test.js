@@ -85,6 +85,16 @@ test('--id targets a single item without the @token syntax', () => {
   assert.deepStrictEqual(json.data.priority, {id: 1, priority: 3});
 });
 
+test('--id targets a single item for check and begin', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'Start me'], {directory});
+  const begin = run(['--json', '--id', '1', '-b'], {directory});
+  assert.deepStrictEqual(begin.json.data.startedIds, [1]);
+
+  const check = run(['--json', '--id', '1', '-c'], {directory});
+  assert.deepStrictEqual(check.json.data.checkedIds, [1]);
+});
+
 test('--ids accepts a comma separated list', () => {
   const directory = freshDirectory();
   run(['--json', '-t', 'One'], {directory});
@@ -209,4 +219,83 @@ test('a held lock fails fast with STORAGE_LOCKED', () => {
 
   assert.strictEqual(status, 3);
   assert.strictEqual(json.error.code, 'STORAGE_LOCKED');
+});
+
+test('--path records an absolute folder on a task', () => {
+  const directory = freshDirectory();
+  const {json} = run(['--json', '-t', '--path', '~/code/web', 'Fix the redirect'], {directory});
+
+  assert.strictEqual(json.data.item.path, path.join(os.homedir(), 'code', 'web'));
+});
+
+test('--input-json records a folder path', () => {
+  const {json} = run(['--json', '-t', '--input-json', '{"description":"Fix it","path":"~/code/api"}']);
+
+  assert.strictEqual(json.data.item.path, path.join(os.homedir(), 'code', 'api'));
+});
+
+test('--list --path filters by folder and its subfolders', () => {
+  const directory = freshDirectory();
+  const repo = path.join(directory, 'repo');
+
+  run(['--json', '-t', '--path', repo, 'In repo'], {directory});
+  run(['--json', '-t', '--path', path.join(repo, 'sub'), 'In subfolder'], {directory});
+  run(['--json', '-t', '--path', directory, 'Elsewhere'], {directory});
+
+  const root = run(['--json', '-l', 'pending', '--path', repo], {directory});
+  assert.deepStrictEqual(root.json.data.items.map(item => item.description), ['In repo', 'In subfolder']);
+
+  const sub = run(['--json', '-l', 'pending', '--path', path.join(repo, 'sub')], {directory});
+  assert.deepStrictEqual(sub.json.data.items.map(item => item.description), ['In subfolder']);
+});
+
+test('--dedupe scopes duplicates to the same folder', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', '--dedupe', '--path', '/repo/a', 'Same work'], {directory});
+  const other = run(['--json', '-t', '--dedupe', '--path', '/repo/b', 'Same work'], {directory});
+
+  assert.strictEqual(other.json.data.created, undefined);
+  assert.strictEqual(other.json.data.items.length, 1);
+  assert.strictEqual(other.json.data.items[0].path, '/repo/b');
+});
+
+test('--paths groups items and counts their state', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', '--path', '/repo/a', 'One'], {directory});
+  run(['--json', '-t', '--path', '/repo/a', 'Two'], {directory});
+  run(['--json', '-t', '--path', '/repo/b', 'Three'], {directory});
+  run(['--json', '-c', '1'], {directory});
+
+  const {json} = run(['--json', '--paths'], {directory});
+  const a = json.data.paths.find(entry => entry.path === '/repo/a');
+  const b = json.data.paths.find(entry => entry.path === '/repo/b');
+
+  assert.strictEqual(json.data.view, 'paths');
+  assert.strictEqual(a.total, 2);
+  assert.strictEqual(a.complete, 1);
+  assert.strictEqual(a.pending, 1);
+  assert.strictEqual(b.pending, 1);
+});
+
+test('--set-path updates a folder with flags or JSON input', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'Move me'], {directory});
+
+  const flag = run(['--json', '--set-path', '--id', '1', '--path', '/repo/a'], {directory});
+  assert.deepStrictEqual(flag.json.data.updatedPath, {id: 1, path: '/repo/a'});
+
+  const json = run(['--json', '--set-path', '--input-json', '{"id":1,"path":"/repo/b"}'], {directory});
+  assert.deepStrictEqual(json.json.data.updatedPath, {id: 1, path: '/repo/b'});
+
+  const after = run(['--json', '-l', 'pending', '--path', '/repo/b'], {directory});
+  assert.strictEqual(after.json.data.items[0].path, '/repo/b');
+});
+
+test('--set-path without a path fails with exit 2', () => {
+  const directory = freshDirectory();
+  run(['--json', '-t', 'Move me'], {directory});
+  const {json, status} = run(['--json', '--set-path', '--id', '1'], {directory});
+
+  assert.strictEqual(status, 2);
+  assert.strictEqual(json.error.code, 'MISSING_PATH');
 });

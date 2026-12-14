@@ -23,8 +23,13 @@ const COMMANDS = [
     taskbook.listByAttributes(input);
     taskbook.displayStats();
   }],
+  ['paths', ({taskbook}) => {
+    taskbook.displayPaths();
+    taskbook.displayStats();
+  }],
   ['edit', ({taskbook, input}) => taskbook.editDescription(input)],
   ['move', ({taskbook, input}) => taskbook.moveBoards(input)],
+  ['setPath', ({taskbook, input}) => taskbook.updatePath(input)],
   ['clear', ({taskbook}) => taskbook.clear()]
 ];
 

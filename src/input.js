@@ -7,6 +7,7 @@ const {TaskbookError} = require('./errors');
 const CREATE_COMMANDS = new Set(['task', 'note']);
 const ID_COMMANDS = new Set(['check', 'begin', 'star', 'delete', 'restore', 'copy']);
 const TARGET_COMMANDS = new Set(['edit', 'move', 'priority']);
+const PATH_COMMANDS = new Set(['setPath']);
 
 const invalid = (message, details) => {
   throw new TaskbookError('INVALID_INPUT', message, details || {});
@@ -87,10 +88,14 @@ const asIDs = payload => {
   invalid('Provide "id" or "ids".');
 };
 
-const fromJson = (command, raw, readStdin) => {
+const fromJson = (command, raw, readStdin, flags = {}) => {
   const payload = asObject(parse(raw === '-' ? readStdin() : raw));
 
   if (CREATE_COMMANDS.has(command)) {
+    if (payload.path !== undefined) {
+      flags.path = asString(payload.path, 'path');
+    }
+
     return [
       ...asBoards(payload.boards),
       asString(payload.description, 'description'),
@@ -102,8 +107,12 @@ const fromJson = (command, raw, readStdin) => {
     return asIDs(payload);
   }
 
+  if (PATH_COMMANDS.has(command)) {
+    return [asID(payload.id), asString(payload.path, 'path')];
+  }
+
   if (!TARGET_COMMANDS.has(command)) {
-    invalid(`--input-json is not supported for "${command}"; it applies to ${[...CREATE_COMMANDS, ...ID_COMMANDS, ...TARGET_COMMANDS].join(', ')}.`);
+    invalid(`--input-json is not supported for "${command}"; it applies to ${[...CREATE_COMMANDS, ...ID_COMMANDS, ...TARGET_COMMANDS, ...PATH_COMMANDS].join(', ')}.`);
   }
 
   if (command === 'edit') {

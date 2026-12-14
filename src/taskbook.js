@@ -6,6 +6,7 @@ const Note = require('./note');
 const Storage = require('./storage');
 const render = require('./render');
 const errors = require('./errors');
+const {normalizePath, pathMatches} = require('./path-utils');
 
 class Taskbook {
   constructor(options = {}) {
@@ -186,10 +187,56 @@ class Taskbook {
     }
   }
 
-  _findDuplicate(description) {
+  _findDuplicate(description, path = null) {
     const target = description.trim().toLowerCase();
 
-    return Object.values(this._data).find(item => item.description.trim().toLowerCase() === target);
+    return Object.values(this._data).find(item =>
+      item.description.trim().toLowerCase() === target && (item.path || null) === (path || null)
+    );
+  }
+
+  _creationPath() {
+    const value = this._options.path;
+
+    if (value === undefined) {
+      return null;
+    }
+
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      throw new errors.TaskbookError(
+        'MISSING_PATH',
+        'Please provide a non-empty value for --path or remove the flag.',
+        {flag: 'path'}
+      );
+    }
+
+    return normalizePath(value);
+  }
+
+  _filterByPath(data, filter) {
+    Object.keys(data).forEach(id => {
+      if (!pathMatches(data[id].path, filter)) {
+        delete data[id];
+      }
+    });
+
+    return data;
+  }
+
+  _pathFilter(data) {
+    if (this._options.path === undefined) {
+      return data;
+    }
+
+    if (typeof this._options.path !== 'string' || this._options.path.trim().length === 0) {
+      throw new errors.TaskbookError(
+        'MISSING_PATH',
+        'Please provide a non-empty value for --path or remove the flag.',
+        {flag: 'path'}
+      );
+    }
+
+    return this._filterByPath(data, normalizePath(this._options.path));
   }
 
   _filterTask(data) {
@@ -337,6 +384,28 @@ class Taskbook {
     return grouped;
   }
 
+  _groupByPath(data = this._data) {
+    const grouped = {};
+
+    Object.keys(data).forEach(id => {
+      const key = data[id].path || '';
+      grouped[key] = grouped[key] || [];
+      grouped[key].push(data[id]);
+    });
+
+    const ordered = {};
+
+    Object.keys(grouped).filter(Boolean).sort().forEach(key => {
+      ordered[key] = grouped[key];
+    });
+
+    if (grouped['']) {
+      ordered[''] = grouped[''];
+    }
+
+    return ordered;
+  }
+
   _saveItemToArchive(item) {
     const {_archive} = this;
     const archiveID = this._generateID(_archive);
@@ -359,14 +428,15 @@ class Taskbook {
 
   createNote(desc) {
     const {id, description, boards} = this._getOptions(desc);
-    const duplicate = this._dedupe ? this._findDuplicate(description) : undefined;
+    const path = this._creationPath();
+    const duplicate = this._dedupe ? this._findDuplicate(description, path) : undefined;
 
     if (duplicate) {
       this._render.itemExists(duplicate);
       return;
     }
 
-    const note = new Note({id, description, boards});
+    const note = new Note({id, description, boards, path});
     const {_data} = this;
     _data[id] = note;
     this._save(_data);
@@ -422,14 +492,15 @@ class Taskbook {
 
   createTask(desc) {
     const {boards, description, id, priority} = this._getOptions(desc);
-    const duplicate = this._dedupe ? this._findDuplicate(description) : undefined;
+    const path = this._creationPath();
+    const duplicate = this._dedupe ? this._findDuplicate(description, path) : undefined;
 
     if (duplicate) {
       this._render.itemExists(duplicate);
       return;
     }
 
-    const task = new Task({id, description, boards, priority});
+    const task = new Task({id, description, boards, priority, path});
     const {_data} = this;
     _data[id] = task;
     this._save(_data);
@@ -454,11 +525,18 @@ class Taskbook {
   }
 
   displayByBoard() {
-    this._render.displayByBoard(this._groupByBoard());
+    const data = this._pathFilter(this._data);
+    this._render.displayByBoard(this._groupByBoard(data));
   }
 
   displayByDate() {
-    this._render.displayByDate(this._groupByDate());
+    const data = this._pathFilter(this._data);
+    this._render.displayByDate(this._groupByDate(data));
+  }
+
+  displayPaths() {
+    const data = this._pathFilter(this._data);
+    this._render.displayPaths(this._groupByPath(data));
   }
 
   displayStats() {
@@ -519,7 +597,7 @@ class Taskbook {
 
     [boards, attributes] = [boards, attributes].map(x => this._removeDuplicates(x));
 
-    const data = this._filterByAttributes(attributes);
+    const data = this._pathFilter(this._filterByAttributes(attributes));
     this._render.displayByBoard(this._groupByBoard(data, boards));
   }
 
@@ -608,6 +686,37 @@ class Taskbook {
     _data[id].priority = Number(level);
     this._save(_data);
     this._render.successPriority(id, level);
+  }
+
+  updatePath(input) {
+    const flags = this._options;
+    let idValue = flags.id;
+    let pathValue = flags.path;
+
+    if (input.length >= 2) {
+      idValue = input[0];
+      pathValue = input.slice(1).join(' ');
+    }
+
+    if (idValue === undefined) {
+      throw errors.missingID();
+    }
+
+    if (typeof pathValue !== 'string' || pathValue.trim().length === 0) {
+      throw new errors.TaskbookError(
+        'MISSING_PATH',
+        'Please provide a non-empty value for --path or remove the flag.',
+        {flag: 'path'}
+      );
+    }
+
+    const id = this._validateIDs([String(idValue).replace(/^@/, '')]);
+    const path = normalizePath(pathValue);
+    const {_data} = this;
+
+    _data[id].path = path;
+    this._save(_data);
+    this._render.successPath(id, path);
   }
 
   clear() {

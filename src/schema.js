@@ -6,6 +6,7 @@ const itemShape = {
   id: 'number',
   type: '"task" | "note"',
   description: 'string',
+  path: 'string (absolute folder path) | null',
   boards: ['string'],
   priority: '1 | 2 | 3 | null',
   complete: 'boolean | null',
@@ -26,6 +27,9 @@ const flags = {
   inputJson: 'string — structured input for the same commands, as JSON; pass - to read it from stdin',
   limit: 'string — cap data.items at N; sets data.truncated and data.total when cut',
   fields: 'string — comma separated item fields to keep in data.items',
+  path: 'string — folder path recorded on create (--task/--note) or used as a prefix filter when reading; ~ is expanded and relative values resolve against the cwd',
+  paths: 'boolean — group items by their recorded folder path',
+  setPath: 'boolean — update the folder path of an item; requires --id and --path',
   config: 'string — path to the config file (same as TB_CONFIG); never created automatically',
   taskbookDir: 'string — override the storage parent directory (same as TASKBOOK_DIR)'
 };
@@ -65,6 +69,19 @@ const commands = {
     reads: true,
     writes: false,
     data: {view: '"board"', groups: ['board name'], items: ['item']}
+  },
+  paths: {
+    flags: ['paths'],
+    input: 'none',
+    reads: true,
+    writes: false,
+    data: {
+      view: '"paths"',
+      groups: ['path or null'],
+      paths: [{path: 'string | null', total: 'number', pending: 'number', inProgress: 'number', complete: 'number', notes: 'number'}],
+      items: ['item'],
+      stats: 'object'
+    }
   },
   task: {
     flags: ['task'],
@@ -139,6 +156,13 @@ const commands = {
     writes: true,
     data: {moved: {id: 'number', priority: 'number'}}
   },
+  setPath: {
+    flags: ['setPath'],
+    input: 'id and folder path via --id/--path, or --input-json {"id":n,"path":"..."}',
+    reads: false,
+    writes: true,
+    data: {updatedPath: {id: 'number', path: 'string'}}
+  },
   copy: {
     flags: ['copy'],
     input: 'ids',
@@ -190,7 +214,11 @@ const build = ({version}) => ({
     'tb --json --id 3 -p 3',
     'tb --json -c 1,2,3',
     'tb --json --dry-run -d 4',
-    'tb --json -l pending --fields id,description --limit 10'
+    'tb --json -l pending --fields id,description --limit 10',
+    'tb --json -t --input-json \'{"description":"Fix the redirect","path":"~/code/web","priority":3}\'',
+    'tb --json -l pending --path ~/code/web',
+    'tb --json --paths',
+    'tb --json --set-path --id 3 --path ~/code/web'
   ]
 });
 

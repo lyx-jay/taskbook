@@ -5,7 +5,7 @@
 // Every method mirrors a method on src/render.js.
 
 const ITEM_FIELDS = [
-  'id', 'type', 'description', 'boards', 'priority', 'complete',
+  'id', 'type', 'description', 'path', 'boards', 'priority', 'complete',
   'inProgress', 'starred', 'createdAt', 'createdAtMs'
 ];
 
@@ -16,6 +16,7 @@ const serializeItem = item => {
     id: Number(item._id),
     type: isTask ? 'task' : 'note',
     description: item.description,
+    path: item.path || null,
     boards: (item.boards || []).slice(),
     priority: isTask ? Number(item.priority) : null,
     complete: isTask ? Boolean(item.isComplete) : null,
@@ -82,6 +83,10 @@ class JsonView {
     this._set('priority', {id: Number(id), priority: Number(level)});
   }
 
+  successPath(id, path) {
+    this._set('updatedPath', {id: Number(id), path});
+  }
+
   successRestore(ids) {
     this._set('restoredIds', ids.map(Number));
   }
@@ -123,6 +128,31 @@ class JsonView {
   displayByDate(grouped) {
     this._set('view', 'timeline');
     this._set('groups', Object.keys(grouped));
+    this._set('items', flatten(grouped));
+  }
+
+  displayPaths(grouped) {
+    const paths = Object.keys(grouped).map(key => {
+      const summary = {path: key || null, total: grouped[key].length, pending: 0, inProgress: 0, complete: 0, notes: 0};
+
+      grouped[key].forEach(item => {
+        if (!item._isTask) {
+          summary.notes++;
+        } else if (item.isComplete) {
+          summary.complete++;
+        } else if (item.inProgress) {
+          summary.inProgress++;
+        } else {
+          summary.pending++;
+        }
+      });
+
+      return summary;
+    });
+
+    this._set('view', 'paths');
+    this._set('groups', paths.map(path => path.path));
+    this._set('paths', paths);
     this._set('items', flatten(grouped));
   }
 

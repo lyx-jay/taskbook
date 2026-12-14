@@ -7,6 +7,7 @@ class Item {
     this._date = now.toDateString();
     this._timestamp = now.getTime();
     this.description = options.description;
+    this.path = options.path || null;
     this.isStarred = options.isStarred || false;
     this.boards = options.boards || [];
   }

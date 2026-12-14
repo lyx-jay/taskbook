@@ -168,6 +168,25 @@ class Render {
     });
   }
 
+  displayPaths(data) {
+    Object.keys(data).forEach(path => {
+      const items = data[path];
+
+      if (this._isBoardComplete(items) && !this._configuration.displayCompleteTasks) {
+        return;
+      }
+
+      this._displayTitle(path || '(no path)', items);
+      items.forEach(item => {
+        if (item._isTask && item.isComplete && !this._configuration.displayCompleteTasks) {
+          return;
+        }
+
+        this._displayItemByDate(item);
+      });
+    });
+  }
+
   displayStats({percent, complete, inProgress, pending, notes}) {
     if (!this._configuration.displayProgressOverview) {
       return;
@@ -292,6 +311,12 @@ class Render {
     const prefix = '\n';
     const message = `Updated priority of task: ${grey(id)} to`;
     const suffix = level === '3' ? red('high') : (level === '2' ? yellow('medium') : green('normal'));
+    success({prefix, message, suffix});
+  }
+
+  successPath(id, path) {
+    const [prefix, suffix] = ['\n', grey(path)];
+    const message = `Updated folder path of item: ${grey(id)} to`;
     success({prefix, message, suffix});
   }
 

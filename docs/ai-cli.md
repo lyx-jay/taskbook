@@ -71,7 +71,7 @@ in `tb --schema`. `writes` is the number of storage writes performed; it is `0`
 under `--dry-run`, which also sets `data.dryRun`.
 
 Error codes: `MISSING_ID`, `INVALID_ID`, `INVALID_IDS_NUMBER`,
-`INVALID_PRIORITY`, `MISSING_DESC`, `MISSING_BOARDS`, `INVALID_FLAG_VALUE`,
+`INVALID_PRIORITY`, `MISSING_DESC`, `MISSING_BOARDS`, `MISSING_PATH`, `INVALID_FLAG_VALUE`,
 `INVALID_INPUT`, `INVALID_DIRECTORY`, `STORAGE_CORRUPT`, `CONFIG_CORRUPT`,
 `STORAGE_LOCKED`, `INTERNAL`.
 
@@ -82,6 +82,7 @@ Error codes: `MISSING_ID`, `INVALID_ID`, `INVALID_IDS_NUMBER`,
   "id": 4,
   "type": "task",
   "description": "Fix the login redirect",
+  "path": "/home/you/code/web",
   "boards": ["@work"],
   "priority": 3,
   "complete": false,
@@ -94,6 +95,28 @@ Error codes: `MISSING_ID`, `INVALID_ID`, `INVALID_IDS_NUMBER`,
 
 Notes carry `"type": "note"` with `priority`, `complete` and `inProgress` set to
 `null`. Boards keep their `@` prefix, matching what the CLI accepts as input.
+`path` is the absolute folder of the repository the item belongs to, or `null`
+when the item was not tied to a folder.
+
+## Folder paths
+
+Tasks and notes can carry the repository folder they belong to. This keeps a
+global taskbook usable across many checkouts: the path is a field on the item,
+not a board, so it does not interfere with board names.
+
+```sh
+tb --json -t --dedupe --path ~/code/web --input-json '{"description":"Fix the login redirect"}'
+tb --json -l pending --path ~/code/web        # list one repository
+tb --json --paths                             # group every item by path
+tb --json --set-path --id 7 --path ~/code/web # move an item to another folder
+```
+
+`~` is expanded and relative values resolve against the current working
+directory. The stored value is always absolute. A `--path` read filter matches
+the folder and anything below it, so querying a repository root finds items
+recorded from a subdirectory.
+`--paths` returns `data.paths`, one `{path, total, pending, inProgress, complete,
+notes}` summary per folder, with `path: null` for items without a folder.
 
 ## Flags added for agents
 
@@ -103,11 +126,14 @@ Notes carry `"type": "note"` with `priority`, `complete` and `inProgress` set to
 | `--schema` | print the command manifest, flag list and exit codes as JSON |
 | `--dry-run` | compute the change, report it, write nothing |
 | `--stdin` | append stdin to the description; avoids shell quoting problems |
-| `--id <id>` | target one item for `--edit`, `--move`, `--priority` |
+| `--id <id>` | target one item for `--edit`, `--move`, `--priority`, `--set-path` |
 | `--ids <list>` | comma or space separated ids for the bulk commands |
 | `--input-json <json>` | structured payload for the same commands; `-` reads it from stdin |
 | `--limit <n>` | cap `data.items`; sets `data.total` and `data.truncated` when cut |
 | `--fields <list>` | keep only the listed item fields in `data.items` |
+| `--path <dir>` | record a folder path on `--task`/`--note`, or filter reads |
+| `--paths` | group items by folder path |
+| `--set-path` | update an item's folder path; requires `--id` and `--path` |
 | `--config <path>` | config file to read; same as `TB_CONFIG` |
 | `--dedupe` | with `--task`/`--note`, return the existing item and `created: false` |
 
@@ -126,11 +152,12 @@ echo '{"description":"From stdin"}' | tb --json -n --input-json -
 
 | Command | Payload |
 | --- | --- |
-| `--task`, `--note` | `{"description": string, "boards"?: string[], "priority"?: 1\|2\|3}` |
+| `--task`, `--note` | `{"description": string, "boards"?: string[], "priority"?: 1\|2\|3, "path"?: string}` |
 | `--check`, `--begin`, `--star`, `--delete`, `--restore`, `--copy` | `{"ids": number[]}` or `{"id": number}` |
 | `--edit` | `{"id": number, "description": string}` |
 | `--move` | `{"id": number, "boards": string[]}`, plain names, `myboard` for the default |
 | `--priority` | `{"id": number, "priority": 1\|2\|3}` |
+| `--set-path` | `{"id": number, "path": string}` |
 
 Invalid payloads fail with `INVALID_INPUT` and exit 2. `--input-json` and
 `--stdin` cannot be combined.
