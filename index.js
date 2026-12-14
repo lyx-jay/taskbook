@@ -2,77 +2,47 @@
 'use strict';
 const Taskbook = require('./src/taskbook');
 
-const taskbookCLI = (input, flags) => {
-  const taskbook = new Taskbook(flags);
-
-  if (flags.archive) {
-    return taskbook.displayArchive();
-  }
-
-  if (flags.task) {
-    return taskbook.createTask(input);
-  }
-
-  if (flags.restore) {
-    return taskbook.restoreItems(input);
-  }
-
-  if (flags.note) {
-    return taskbook.createNote(input);
-  }
-
-  if (flags.delete) {
-    return taskbook.deleteItems(input);
-  }
-
-  if (flags.check) {
-    return taskbook.checkTasks(input);
-  }
-
-  if (flags.begin) {
-    return taskbook.beginTasks(input);
-  }
-
-  if (flags.star) {
-    return taskbook.starItems(input);
-  }
-
-  if (flags.priority) {
-    return taskbook.updatePriority(input);
-  }
-
-  if (flags.copy) {
-    return taskbook.copyToClipboard(input);
-  }
-
-  if (flags.timeline) {
+// Dispatch order matters: the first flag that is set wins, exactly as before.
+const COMMANDS = [
+  ['archive', ({taskbook}) => taskbook.displayArchive()],
+  ['task', ({taskbook, input}) => taskbook.createTask(input)],
+  ['restore', ({taskbook, input}) => taskbook.restoreItems(input)],
+  ['note', ({taskbook, input}) => taskbook.createNote(input)],
+  ['delete', ({taskbook, input}) => taskbook.deleteItems(input)],
+  ['check', ({taskbook, input}) => taskbook.checkTasks(input)],
+  ['begin', ({taskbook, input}) => taskbook.beginTasks(input)],
+  ['star', ({taskbook, input}) => taskbook.starItems(input)],
+  ['priority', ({taskbook, input}) => taskbook.updatePriority(input)],
+  ['copy', ({taskbook, input}) => taskbook.copyToClipboard(input)],
+  ['timeline', ({taskbook}) => {
     taskbook.displayByDate();
-    return taskbook.displayStats();
-  }
-
-  if (flags.find) {
-    return taskbook.findItems(input);
-  }
-
-  if (flags.list) {
+    taskbook.displayStats();
+  }],
+  ['find', ({taskbook, input}) => taskbook.findItems(input)],
+  ['list', ({taskbook, input}) => {
     taskbook.listByAttributes(input);
-    return taskbook.displayStats();
-  }
+    taskbook.displayStats();
+  }],
+  ['edit', ({taskbook, input}) => taskbook.editDescription(input)],
+  ['move', ({taskbook, input}) => taskbook.moveBoards(input)],
+  ['clear', ({taskbook}) => taskbook.clear()]
+];
 
-  if (flags.edit) {
-    return taskbook.editDescription(input);
-  }
+const taskbookCLI = (input, flags = {}) => {
+  const taskbook = new Taskbook(flags);
+  const matched = COMMANDS.find(([flag]) => flags[flag]);
 
-  if (flags.move) {
-    return taskbook.moveBoards(input);
-  }
-
-  if (flags.clear) {
-    return taskbook.clear();
+  if (matched) {
+    const [command, run] = matched;
+    run({taskbook, input});
+    return {command, taskbook};
   }
 
   taskbook.displayByBoard();
-  return taskbook.displayStats();
+  taskbook.displayStats();
+  return {command: 'board', taskbook};
 };
+
+taskbookCLI.commands = COMMANDS.map(([flag]) => flag);
 
 module.exports = taskbookCLI;

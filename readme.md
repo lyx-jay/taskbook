@@ -62,6 +62,7 @@ View highlights in a [taskbook board](https://raw.githubusercontent.com/klaudios
 - [Usage](#usage)
 - [Views](#views)
 - [Configuration](#configuration)
+- [Machine-readable interface](#machine-readable-interface)
 - [Flight Manual](#flight-manual)
 - [Development](#development)
 - [Related](#related)
@@ -201,6 +202,28 @@ Display tasks that are marked as complete.
 - Default: `true`
 
 Display progress overview below the timeline and board views.
+
+## Machine-readable interface
+
+Scripts and agents can drive the CLI without parsing colored text. Add `--json` to any command and stdout becomes a single JSON document; `--schema` prints the full command and flag manifest.
+
+```
+$ tb --json -t --dedupe --stdin @work "Fix the login redirect"
+{
+  "ok": true,
+  "command": "task",
+  "data": {
+    "item": {"id": 4, "type": "task", "description": "Fix the login redirect", "boards": ["@work"], "priority": 1, "complete": false, "inProgress": false, "starred": false},
+    "items": [ ... ],
+    "writes": 1
+  },
+  "meta": {"version": "0.3.0", "dryRun": false, "timestamp": "...", "storage": "...", "durationMs": 1}
+}
+```
+
+Failures keep the same shape with `"ok": false` and an `error.code`, and exit codes are stable: `0` ok, `1` rejected by data, `2` bad invocation, `3` internal. `--dry-run` computes a change without writing storage, `--id` and `--ids` target items without the `@id` token syntax, and `--stdin` keeps quotes and newlines intact.
+
+See [docs/ai-cli.md](docs/ai-cli.md) for the full contract, error codes and safety rules, and run `npm run test:agent` for the contract tests.
 
 ## Flight Manual
 

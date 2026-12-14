@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const config = require('./config');
-const render = require('./render');
+const errors = require('./errors');
 
 const { join, resolve } = path;
 
@@ -71,8 +71,7 @@ class Directory {
     const { taskbookDir } = options;
 
     if (!this._isPresentString(taskbookDir)) {
-      render.missingTaskbookDirFlagValue();
-      process.exit(1);
+      throw errors.missingDirFlagValue();
     }
 
     return taskbookDir;
@@ -87,10 +86,7 @@ class Directory {
       return;
     }
 
-    render.invalidCustomAppDir(
-      this._formatInvalidTaskbookDirectoryCandidate(displayPath),
-    );
-    process.exit(1);
+    throw errors.invalidDirectory(this._formatInvalidTaskbookDirectoryCandidate(displayPath));
   }
 
   _composeTaskbookDirectory(parentDirectory) {

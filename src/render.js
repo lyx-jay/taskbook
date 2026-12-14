@@ -5,7 +5,7 @@ const config = require('./config');
 
 signale.config({displayLabel: false});
 
-const {await: wait, error, log, note, pending, success} = signale;
+const {await: wait, error, info, log, note, pending, success} = signale;
 const {blue, green, grey, magenta, red, underline, yellow} = chalk;
 
 const priorities = {2: 'yellow', 3: 'red'};
@@ -190,34 +190,14 @@ class Render {
     log({prefix: ' ', message: status.join(grey(' · ')), suffix: '\n'});
   }
 
-  invalidCustomAppDir(path) {
-    const [prefix, suffix] = ['\n', red(path)];
-    const message = 'Custom app directory was not found on your system:';
-    error({prefix, message, suffix});
+  itemExists({_id}) {
+    const [prefix, suffix] = ['\n', grey(_id)];
+    const message = 'Item already exists, nothing created:';
+    info({prefix, message, suffix});
   }
 
-  missingTaskbookDirFlagValue() {
-    const message =
-      'Please provide a value for --taskbook-dir or remove the flag.';
-    error({prefix: '\n ', message});
-  }
-
-  invalidID(id) {
-    const [prefix, suffix] = ['\n', grey(id)];
-    const message = 'Unable to find item with id:';
-    error({prefix, message, suffix});
-  }
-
-  invalidIDsNumber() {
-    const prefix = '\n';
-    const message = 'More than one ids were given as input';
-    error({prefix, message});
-  }
-
-  invalidPriority() {
-    const prefix = '\n';
-    const message = 'Priority can only be 1, 2 or 3';
-    error({prefix, message});
+  fail({message}) {
+    error({prefix: '\n ', message: red(message)});
   }
 
   markComplete(ids) {
@@ -280,24 +260,6 @@ class Render {
     success({prefix, message, suffix});
   }
 
-  missingBoards() {
-    const prefix = '\n';
-    const message = 'No boards were given as input';
-    error({prefix, message});
-  }
-
-  missingDesc() {
-    const prefix = '\n';
-    const message = 'No description was given as input';
-    error({prefix, message});
-  }
-
-  missingID() {
-    const prefix = '\n';
-    const message = 'No id was given as input';
-    error({prefix, message});
-  }
-
   successCreate({_id, _isTask}) {
     const [prefix, suffix] = ['\n', grey(_id)];
     const message = `Created ${_isTask ? 'task:' : 'note:'}`;
@@ -311,6 +273,10 @@ class Render {
   }
 
   successDelete(ids) {
+    if (ids.length === 0) {
+      return;
+    }
+
     const [prefix, suffix] = ['\n', grey(ids.join(', '))];
     const message = `Deleted ${ids.length > 1 ? 'items' : 'item'}:`;
     success({prefix, message, suffix});

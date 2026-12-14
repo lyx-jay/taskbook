@@ -5,10 +5,24 @@ const Task = require('./task');
 const Note = require('./note');
 const Storage = require('./storage');
 const render = require('./render');
+const errors = require('./errors');
 
 class Taskbook {
   constructor(options = {}) {
+    this._options = options;
+    this._render = options.render || render;
+    this._dryRun = Boolean(options.dryRun);
+    this._dedupe = Boolean(options.dedupe);
+    this._writes = 0;
     this._storage = new Storage(options);
+  }
+
+  get writes() {
+    return this._writes;
+  }
+
+  get storagePath() {
+    return this._storage.storageFile;
   }
 
   get _archive() {
@@ -24,10 +38,22 @@ class Taskbook {
   }
 
   _save(data) {
+    this._writes += 1;
+
+    if (this._dryRun) {
+      return;
+    }
+
     this._storage.set(data);
   }
 
   _saveArchive(data) {
+    this._writes += 1;
+
+    if (this._dryRun) {
+      return;
+    }
+
     this._storage.setArchive(data);
   }
 
@@ -43,18 +69,20 @@ class Taskbook {
 
   _validateIDs(inputIDs, existingIDs = this._getIDs()) {
     if (inputIDs.length === 0) {
-      render.missingID();
-      process.exit(1);
+      throw errors.missingID();
     }
 
     inputIDs = this._removeDuplicates(inputIDs);
 
-    inputIDs.forEach(id => {
-      if (existingIDs.indexOf(Number(id)) === -1) {
-        render.invalidID(id);
-        process.exit(1);
-      }
-    });
+    const invalid = inputIDs.filter(id => existingIDs.indexOf(Number(id)) === -1);
+
+    if (invalid.length !== 0) {
+      throw new errors.TaskbookError(
+        'INVALID_ID',
+        `Unable to find item${invalid.length > 1 ? 's' : ''} with id${invalid.length > 1 ? 's' : ''}: ${invalid.join(', ')}.`,
+        {ids: invalid.map(Number)}
+      );
+    }
 
     return inputIDs;
   }
@@ -99,12 +127,11 @@ class Taskbook {
     const [boards, desc] = [[], []];
 
     if (input.length === 0) {
-      render.missingDesc();
-      process.exit(1);
+      throw errors.missingDesc();
     }
 
     const id = this._generateID();
-    const priority = this._getPriority(input);
+    const priority = Number(this._getPriority(input));
 
     input.forEach(x => {
       if (!this._isPriorityOpt(x)) {
@@ -145,6 +172,12 @@ class Taskbook {
         return string;
       }
     }
+  }
+
+  _findDuplicate(description) {
+    const target = description.trim().toLowerCase();
+
+    return Object.values(this._data).find(item => item.description.trim().toLowerCase() === target);
   }
 
   _filterTask(data) {
@@ -314,11 +347,18 @@ class Taskbook {
 
   createNote(desc) {
     const {id, description, boards} = this._getOptions(desc);
+    const duplicate = this._dedupe ? this._findDuplicate(description) : undefined;
+
+    if (duplicate) {
+      this._render.itemExists(duplicate);
+      return;
+    }
+
     const note = new Note({id, description, boards});
     const {_data} = this;
     _data[id] = note;
     this._save(_data);
-    render.successCreate(note);
+    this._render.successCreate(note);
   }
 
   copyToClipboard(ids) {
@@ -329,7 +369,7 @@ class Taskbook {
     ids.forEach(id => descriptions.push(_data[id].description));
 
     clipboardy.writeSync(descriptions.join('\n'));
-    render.successCopyToClipboard(ids);
+    this._render.successCopyToClipboard(ids);
   }
 
   checkTasks(ids) {
@@ -346,8 +386,8 @@ class Taskbook {
     });
 
     this._save(_data);
-    render.markComplete(checked);
-    render.markIncomplete(unchecked);
+    this._render.markComplete(checked);
+    this._render.markIncomplete(unchecked);
   }
 
   beginTasks(ids) {
@@ -364,17 +404,24 @@ class Taskbook {
     });
 
     this._save(_data);
-    render.markStarted(started);
-    render.markPaused(paused);
+    this._render.markStarted(started);
+    this._render.markPaused(paused);
   }
 
   createTask(desc) {
     const {boards, description, id, priority} = this._getOptions(desc);
+    const duplicate = this._dedupe ? this._findDuplicate(description) : undefined;
+
+    if (duplicate) {
+      this._render.itemExists(duplicate);
+      return;
+    }
+
     const task = new Task({id, description, boards, priority});
     const {_data} = this;
     _data[id] = task;
     this._save(_data);
-    render.successCreate(task);
+    this._render.successCreate(task);
   }
 
   deleteItems(ids) {
@@ -387,36 +434,34 @@ class Taskbook {
     });
 
     this._save(_data);
-    render.successDelete(ids);
+    this._render.successDelete(ids);
   }
 
   displayArchive() {
-    render.displayByDate(this._groupByDate(this._archive, this._getDates(this._archive)));
+    this._render.displayByDate(this._groupByDate(this._archive, this._getDates(this._archive)));
   }
 
   displayByBoard() {
-    render.displayByBoard(this._groupByBoard());
+    this._render.displayByBoard(this._groupByBoard());
   }
 
   displayByDate() {
-    render.displayByDate(this._groupByDate());
+    this._render.displayByDate(this._groupByDate());
   }
 
   displayStats() {
-    render.displayStats(this._getStats());
+    this._render.displayStats(this._getStats());
   }
 
   editDescription(input) {
     const targets = input.filter(x => x.startsWith('@'));
 
     if (targets.length === 0) {
-      render.missingID();
-      process.exit(1);
+      throw errors.missingID();
     }
 
     if (targets.length > 1) {
-      render.invalidIDsNumber();
-      process.exit(1);
+      throw errors.invalidIDsNumber();
     }
 
     const [target] = targets;
@@ -424,14 +469,13 @@ class Taskbook {
     const newDesc = input.filter(x => x !== target).join(' ');
 
     if (newDesc.length === 0) {
-      render.missingDesc();
-      process.exit(1);
+      throw errors.missingDesc();
     }
 
     const {_data} = this;
     _data[id].description = newDesc;
     this._save(_data);
-    render.successEdit(id);
+    this._render.successEdit(id);
   }
 
   findItems(terms) {
@@ -446,7 +490,7 @@ class Taskbook {
       result[id] = _data[id];
     });
 
-    render.displayByBoard(this._groupByBoard(result));
+    this._render.displayByBoard(this._groupByBoard(result));
   }
 
   listByAttributes(terms) {
@@ -464,7 +508,7 @@ class Taskbook {
     [boards, attributes] = [boards, attributes].map(x => this._removeDuplicates(x));
 
     const data = this._filterByAttributes(attributes);
-    render.displayByBoard(this._groupByBoard(data, boards));
+    this._render.displayByBoard(this._groupByBoard(data, boards));
   }
 
   moveBoards(input) {
@@ -472,13 +516,11 @@ class Taskbook {
     const targets = input.filter(x => x.startsWith('@'));
 
     if (targets.length === 0) {
-      render.missingID();
-      process.exit(1);
+      throw errors.missingID();
     }
 
     if (targets.length > 1) {
-      render.invalidIDsNumber();
-      process.exit(1);
+      throw errors.invalidIDsNumber();
     }
 
     const [target] = targets;
@@ -489,8 +531,7 @@ class Taskbook {
     });
 
     if (boards.length === 0) {
-      render.missingBoards();
-      process.exit(1);
+      throw errors.missingBoards();
     }
 
     boards = this._removeDuplicates(boards);
@@ -498,20 +539,22 @@ class Taskbook {
     const {_data} = this;
     _data[id].boards = boards;
     this._save(_data);
-    render.successMove(id, boards);
+    this._render.successMove(id, boards);
   }
 
   restoreItems(ids) {
     ids = this._validateIDs(ids, this._getIDs(this._archive));
     const {_archive} = this;
+    const restored = [];
 
     ids.forEach(id => {
       this._saveItemToStorage(_archive[id]);
+      restored.push(_archive[id]._id);
       delete _archive[id];
     });
 
     this._saveArchive(_archive);
-    render.successRestore(ids);
+    this._render.successRestore(restored);
   }
 
   starItems(ids) {
@@ -525,37 +568,34 @@ class Taskbook {
     });
 
     this._save(_data);
-    render.markStarred(starred);
-    render.markUnstarred(unstarred);
+    this._render.markStarred(starred);
+    this._render.markUnstarred(unstarred);
   }
 
   updatePriority(input) {
     const level = input.find(x => ['1', '2', '3'].indexOf(x) > -1);
 
     if (!level) {
-      render.invalidPriority();
-      process.exit(1);
+      throw errors.invalidPriority();
     }
 
     const targets = input.filter(x => x.startsWith('@'));
 
     if (targets.length === 0) {
-      render.missingID();
-      process.exit(1);
+      throw errors.missingID();
     }
 
     if (targets.length > 1) {
-      render.invalidIDsNumber();
-      process.exit(1);
+      throw errors.invalidIDsNumber();
     }
 
     const [target] = targets;
     const id = this._validateIDs(target.replace('@', ''));
 
     const {_data} = this;
-    _data[id].priority = level;
+    _data[id].priority = Number(level);
     this._save(_data);
-    render.successPriority(id, level);
+    this._render.successPriority(id, level);
   }
 
   clear() {

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const directory = require('./directory');
+const {TaskbookError} = require('./errors');
 
 const {basename, join} = path;
 
@@ -17,6 +18,10 @@ class Storage {
     this._mainStorageFile = join(this._storageDir, 'storage.json');
 
     this._ensureDirectories();
+  }
+
+  get storageFile() {
+    return this._mainStorageFile;
   }
 
   _ensureMainAppDir() {
@@ -73,8 +78,7 @@ class Storage {
     let data = {};
 
     if (fs.existsSync(this._mainStorageFile)) {
-      const content = fs.readFileSync(this._mainStorageFile, 'utf8');
-      data = JSON.parse(content);
+      data = this._parse(this._mainStorageFile, 'STORAGE_CORRUPT');
     }
 
     return data;
@@ -84,11 +88,20 @@ class Storage {
     let archive = {};
 
     if (fs.existsSync(this._archiveFile)) {
-      const content = fs.readFileSync(this._archiveFile, 'utf8');
-      archive = JSON.parse(content);
+      archive = this._parse(this._archiveFile, 'STORAGE_CORRUPT');
     }
 
     return archive;
+  }
+
+  _parse(filePath, code) {
+    const content = fs.readFileSync(filePath, 'utf8');
+
+    try {
+      return JSON.parse(content);
+    } catch (error) {
+      throw new TaskbookError(code, `Storage file is not valid JSON: ${filePath}`, {path: filePath});
+    }
   }
 
   set(data) {

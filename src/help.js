@@ -26,6 +26,17 @@ module.exports = `
       --timeline, -i     Display timeline view
       --version, -v      Display installed version
 
+    Machine-readable
+      --json             Emit one JSON document on stdout, no colors
+      --schema           Print the command and flag manifest as JSON
+      --dry-run          Compute the change without writing storage
+      --stdin            Append stdin to the description
+      --id <id>          Target id for --edit, --move, --priority
+      --ids <list>       Comma separated ids for --check, --begin, --star,
+                         --delete, --restore, --copy
+      --dedupe           With --task/--note, return the existing item instead
+                         of creating a duplicate
+
     Examples
       $ tb
       $ tb --archive
@@ -42,8 +53,17 @@ module.exports = `
       $ tb --priority @3 2
       $ tb --restore 4
       $ tb --star 2
+      $ tb --taskbook-dir .custom-taskbook-dir
       $ tb --task @coding @reviews Review PR #42
       $ tb --task @coding Improve documentation
       $ tb --task Make some buttercream
       $ tb --timeline
+
+    Agent examples
+      $ tb --json
+      $ tb --json -l pending
+      $ tb --json -t --dedupe --stdin @work Fix the login redirect
+      $ tb --json --id 3 -p 3
+      $ tb --json -c 1,2,3
+      $ tb --json --dry-run -d 4
 `;

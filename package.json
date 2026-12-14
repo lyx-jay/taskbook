@@ -41,7 +41,8 @@
     }
   },
   "scripts": {
-    "test": "xo"
+    "test": "xo",
+    "test:agent": "node --test"
   },
   "dependencies": {
     "chalk": "^2.4.1",
